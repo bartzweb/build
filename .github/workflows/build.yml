@@ -1,7 +1,7 @@
 name: Build Flutter APK
 
 on:
-  workflow_dispatch: {}
+  workflow_dispatch:
     inputs:
       zip_url:
         description: "URL download ZIP project Flutter (atau 'unused' untuk Guardian)"
@@ -172,7 +172,7 @@ jobs:
           fi
 
       # ==========================================================
-      # 🔐 SETUP SIGNING KEYSTORE
+      # SETUP SIGNING KEYSTORE
       # ==========================================================
       - name: Setup signing keystore
         run: |
@@ -199,7 +199,7 @@ jobs:
           echo "✅ Keystore dan key.properties siap"
 
       # ==========================================================
-      # 🔧 PATCH build.gradle — auto-inject signingConfig
+      # PATCH build.gradle — auto-inject signingConfig
       # ==========================================================
       - name: Patch build.gradle for signing
         run: |
