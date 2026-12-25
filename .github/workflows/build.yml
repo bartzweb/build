@@ -1,7 +1,7 @@
 name: Build Flutter APK
 
 on:
-  workflow_dispatch:
+  workflow_dispatch: {}
     inputs:
       zip_url:
         description: "URL download ZIP project Flutter (atau 'unused' untuk Guardian)"
@@ -172,7 +172,7 @@ jobs:
           fi
 
       # ==========================================================
-      # 🔐 SETUP SIGNING KEYSTORE — untuk build release
+      # 🔐 SETUP SIGNING KEYSTORE
       # ==========================================================
       - name: Setup signing keystore
         run: |
@@ -188,7 +188,7 @@ jobs:
             -keypass android \
             -dname "CN=Web2APK, OU=Build, O=Killer, L=Jakarta, S=DKI, C=ID"
 
-          # Tulis key.properties di project Android
+          mkdir -p ${{ env.PROJECT_DIR }}/android
           cat > ${{ env.PROJECT_DIR }}/android/key.properties <<EOF
           storePassword=android
           keyPassword=android
@@ -199,32 +199,45 @@ jobs:
           echo "✅ Keystore dan key.properties siap"
 
       # ==========================================================
-      # 🔧 PATCH build.gradle — auto-inject signingConfig kalau belum ada
+      # 🔧 PATCH build.gradle — auto-inject signingConfig
       # ==========================================================
       - name: Patch build.gradle for signing
         run: |
           GRADLE_FILE="${{ env.PROJECT_DIR }}/android/app/build.gradle"
-
           if [ ! -f "$GRADLE_FILE" ]; then
             GRADLE_FILE="${{ env.PROJECT_DIR }}/android/app/build.gradle.kts"
           fi
 
           echo "=== Checking $GRADLE_FILE ==="
 
-          if [ -f "$GRADLE_FILE" ]; then
-            # Cek apakah sudah ada signingConfigs
-            if grep -q "signingConfigs" "$GRADLE_FILE"; then
-              echo "✅ build.gradle sudah punya signingConfigs — skip patch"
-            else
-              echo "⚠️  build.gradle belum punya signingConfigs — patch otomatis..."
-              python3 <<'PYEOF'
+          if [ ! -f "$GRADLE_FILE" ]; then
+            echo "❌ build.gradle tidak ditemukan — skip"
+            exit 0
+          fi
+
+          if grep -q "signingConfigs" "$GRADLE_FILE"; then
+            echo "✅ build.gradle sudah punya signingConfigs — skip patch"
+            exit 0
+          fi
+
+          echo "⚠️  build.gradle belum punya signingConfigs — patch otomatis..."
+          export GRADLE_FILE
+          python3 <<'PYEOF'
 import os, re
 
 gradle_file = os.environ["GRADLE_FILE"]
 with open(gradle_file, "r") as f:
     content = f.read()
 
-# Inject signingConfigs block sebelum 'buildTypes'
+props_block = """
+def keystoreProperties = new Properties()
+def keystorePropertiesFile = rootProject.file('key.properties')
+if (keystorePropertiesFile.exists()) {
+    keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
+}
+
+"""
+
 signing_block = """
     signingConfigs {
         release {
@@ -236,23 +249,12 @@ signing_block = """
     }
 """
 
-# Inject keystoreProperties loading di atas 'android {'
-props_block = """
-def keystoreProperties = new Properties()
-def keystorePropertiesFile = rootProject.file('key.properties')
-if (keystorePropertiesFile.exists()) {
-    keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
-}
-
-"""
-
 if "keystoreProperties" not in content:
     content = props_block + content
 
 if "signingConfigs" not in content:
     content = re.sub(r'(\n\s*buildTypes\s*\{)', signing_block + r'\1', content, count=1)
 
-# Ganti debug signingConfig → release signingConfig di buildTypes.release
 content = re.sub(
     r'(release\s*\{[^}]*signingConfig\s+)signingConfigs\.debug',
     r'\1signingConfigs.release',
@@ -265,10 +267,6 @@ with open(gradle_file, "w") as f:
 
 print("✅ build.gradle patched")
 PYEOF
-            fi
-          else
-            echo "❌ build.gradle tidak ditemukan — skip"
-          fi
 
       # ==========================================================
       # BUILD APK
@@ -333,7 +331,7 @@ PYEOF
           if-no-files-found: error
 
       # =========================
-      # 🚀 CREATE GITHUB RELEASE — tag: apk-<tag>
+      # CREATE GITHUB RELEASE — tag: apk-<tag>
       # =========================
       - name: Create GitHub Release with APK
         if: success()
